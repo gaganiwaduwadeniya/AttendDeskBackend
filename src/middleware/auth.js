@@ -1,8 +1,9 @@
+import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { AUTH_COOKIE_NAME, clearAuthCookie, verifyAuthToken } from '../utils/jwt.js';
+import { AUTH_COOKIE_NAME, verifyAuthToken } from '../utils/jwt.js';
 
-export async function requireAuth(req, res, next) {
+export async function requireAuth(req, _res, next) {
   const token = req.cookies?.[AUTH_COOKIE_NAME];
   if (!token) {
     return next(new AppError(401, 'Authentication required. Please log in.'));
@@ -12,21 +13,23 @@ export async function requireAuth(req, res, next) {
   try {
     payload = verifyAuthToken(token);
   } catch {
-    clearAuthCookie(res);
     return next(new AppError(401, 'Session expired or invalid. Please log in again.'));
   }
 
   if (typeof payload.sub !== 'string' || typeof payload.tokenVersion !== 'number') {
-    clearAuthCookie(res);
     return next(new AppError(401, 'Invalid session token. Please log in again.'));
   }
 
   const user = await User.findById(payload.sub);
   if (!user || !user.isActive || user.tokenVersion !== payload.tokenVersion) {
-    clearAuthCookie(res);
     return next(new AppError(401, 'Session is no longer valid. Please log in again.'));
   }
 
+  // A tab can outlive its cookie. The client reference is a consistency check only.
+  if (req.originalUrl.split('?')[0] !== '/api/auth/me' &&
+      req.get('x-attenddesk-session') !== `${user._id}.${user.tokenVersion}`) {
+    return next(new AppError(401, 'The active account changed. Sign in again before continuing.'));
+  }
   req.user = user;
   return next();
 }
@@ -54,21 +57,8 @@ export function verifyOriginOnStateChange(req, _res, next) {
     return next();
   }
 
-  const origin = req.get('origin');
-  if (!origin) {
-    return next();
+  if (req.get('origin') !== env.appOrigin || req.get('x-requested-with') !== 'XMLHttpRequest') {
+    return next(new AppError(403, 'Request origin rejected. Check the configured application origin.'));
   }
-
-  try {
-    const originHost = new URL(origin).host;
-    const targetHost = req.get('x-forwarded-host') || req.get('host');
-    // Allow same-host requests and proxied dev/Vercel origins
-    if (originHost === targetHost || req.get('x-requested-with') === 'XMLHttpRequest') {
-      return next();
-    }
-  } catch {
-    return next(new AppError(403, 'Invalid request origin.'));
-  }
-
-  return next(new AppError(403, 'Cross-origin state-changing request blocked.'));
+  return next();
 }

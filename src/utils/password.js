@@ -34,3 +34,13 @@ export async function hashPassword(plainPassword) {
 export async function comparePassword(plainPassword, passwordHash) {
   return bcrypt.compare(plainPassword, passwordHash);
 }
+
+export function hashSetupToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function issueSetup() {
+  const token = crypto.randomBytes(32).toString('hex');
+  const temporaryExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  return { token, setupTokenHash: hashSetupToken(token), temporaryExpiresAt };
+}
