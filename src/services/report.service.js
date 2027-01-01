@@ -5,7 +5,7 @@ import { AppError } from '../utils/AppError.js';
 import { formatDuration, getCurrentMonth, getMonthPrefixRange } from '../utils/time.js';
 import { getMonthlyAttendanceSummary } from './attendance.service.js';
 
-const GROSS_PAY_NOTE = 'Estimated gross pay only — excludes overtime and deductions.';
+const GROSS_PAY_NOTE = 'Estimate uses the current hourly rate for all months, excluding overtime and deductions.';
 
 export function calculateEstimatedGrossPay(totalSeconds, hourlyRate) {
   if (hourlyRate === null || hourlyRate === undefined || Number.isNaN(Number(hourlyRate))) {
@@ -40,7 +40,7 @@ export async function getMonthlyEmployeesSummary(requestedMonth) {
   const { start, end } = getMonthPrefixRange(month);
 
   const [employees, groupedTotals] = await Promise.all([
-    User.find({ role: 'employee' }).select('+hourlyRate').sort({ fullName: 1 }),
+    User.find({ role: 'employee' }).select('employeeId fullName department isActive hourlyRate').sort({ fullName: 1 }).lean(),
     Attendance.aggregate([
       {
         $match: {

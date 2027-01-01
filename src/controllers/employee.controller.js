@@ -4,6 +4,7 @@ import {
   deactivateEmployee,
   getEmployeeById,
   listEmployees,
+  listEmployeeOptions,
   resetEmployeePassword,
   updateEmployee,
 } from '../services/employee.service.js';
@@ -41,4 +42,8 @@ export async function activate(req, res) {
 export async function resetPassword(req, res) {
   const data = await resetEmployeePassword(req.validated.params.id);
   res.json({ success: true, data });
+}
+
+export async function options(_req, res) {
+  res.json({ success: true, data: await listEmployeeOptions() });
 }

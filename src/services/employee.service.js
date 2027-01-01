@@ -2,10 +2,10 @@ import { User } from '../models/User.js';
 import { Attendance } from '../models/Attendance.js';
 import { getNextEmployeeId } from '../models/Counter.js';
 import { AppError } from '../utils/AppError.js';
-import { generateTemporaryPassword, hashPassword } from '../utils/password.js';
+import { generateTemporaryPassword, hashPassword, issueSetup } from '../utils/password.js';
 import { escapeRegex } from '../utils/regex.js';
-import { logger } from '../utils/logger.js';
-import { sendTemporaryPasswordEmail } from './email.service.js';
+import mongoose from 'mongoose';
+import { sendSetupEmail } from './email.service.js';
 
 const ALLOWED_UPDATE_FIELDS = [
   'fullName',
@@ -23,6 +23,7 @@ export async function createEmployee(payload) {
     throw new AppError(409, 'An account with this email already exists.');
   }
 
+  const { token, setupTokenHash, temporaryExpiresAt } = issueSetup();
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
   const employeeId = await getNextEmployeeId();
@@ -35,34 +36,23 @@ export async function createEmployee(payload) {
     department: payload.department,
     designation: payload.designation,
     hourlyRate: payload.hourlyRate ?? null,
-    passwordHash,
+    passwordHash, setupTokenHash, temporaryExpiresAt,
     role: 'employee',
     mustChangePassword: true,
     isActive: true,
     tokenVersion: 0,
   });
 
-  logger.info('EMPLOYEE', 'Created employee', {
-    id: String(employee._id),
-    employeeId: employee.employeeId,
-    email: employee.email,
+  const emailStatus = await sendSetupEmail({
+    to: employee.email, fullName: employee.fullName, token, isReset: false,
   });
-
-  const emailStatus = await sendTemporaryPasswordEmail({
-    to: employee.email,
-    fullName: employee.fullName,
-    employeeId: employee.employeeId,
-    temporaryPassword,
-    isReset: false,
-  });
-
-  logger.info('EMPLOYEE', 'Temporary password email result (create)', {
-    employeeId: employee.employeeId,
-    email: employee.email,
-    emailStatus,
-  });
-
   return { employee: employee.toJSON(), temporaryPassword, emailStatus };
+}
+
+export async function listEmployeeOptions() {
+  const items = await User.find({ role: 'employee' })
+    .select('_id employeeId fullName isActive').sort({ employeeId: 1 }).lean();
+  return { items };
 }
 
 export async function listEmployees({ search = '', status = 'all', page = 1, limit = 10 }) {
@@ -80,7 +70,7 @@ export async function listEmployees({ search = '', status = 'all', page = 1, lim
 
   const skip = (page - 1) * limit;
   const [items, total] = await Promise.all([
-    User.find(filter).select('+hourlyRate').sort({ createdAt: -1 }).skip(skip).limit(limit),
+    User.find(filter).select('employeeId fullName email department designation isActive mustChangePassword').sort({ createdAt: -1 }).skip(skip).limit(limit),
     User.countDocuments(filter),
   ]);
 
@@ -111,7 +101,13 @@ export async function updateEmployee(id, payload) {
     }
   }
 
+  const filter = { _id: id, role: 'employee' };
+  let emailChanged = false;
   if (updates.email) {
+    const current = await User.findOne({ _id: id, role: 'employee' }).select('email');
+    if (!current) throw new AppError(404, 'Employee not found.');
+    filter.email = current.email;
+    emailChanged = current.email !== updates.email;
     const existing = await User.findOne({ email: updates.email, _id: { $ne: id } }).lean();
     if (existing) {
       throw new AppError(409, 'Another account already uses this email address.');
@@ -119,12 +115,19 @@ export async function updateEmployee(id, payload) {
   }
 
   const employee = await User.findOneAndUpdate(
-    { _id: id, role: 'employee' },
-    { $set: updates },
+    filter,
+    {
+      $set: updates,
+      ...(emailChanged && {
+        $unset: { setupTokenHash: 1, temporaryExpiresAt: 1 },
+        $inc: { tokenVersion: 1 },
+      }),
+    },
     { new: true, runValidators: true }
   ).select('+hourlyRate');
 
   if (!employee) {
+    if (filter.email) throw new AppError(409, 'The email changed during editing. Reload the profile and try again.');
     throw new AppError(404, 'Employee not found.');
   }
 
@@ -132,10 +135,14 @@ export async function updateEmployee(id, payload) {
 }
 
 export async function deactivateEmployee(id) {
+  return mongoose.connection.transaction(session => deactivateAndClose(id, session));
+}
+
+async function deactivateAndClose(id, session) {
   const employee = await User.findOneAndUpdate(
     { _id: id, role: 'employee' },
     { $set: { isActive: false }, $inc: { tokenVersion: 1 } },
-    { new: true }
+    { new: true, session }
   ).select('+hourlyRate');
 
   if (!employee) {
@@ -144,7 +151,7 @@ export async function deactivateEmployee(id) {
 
   const now = new Date();
   let closedSession = null;
-  const openSession = await Attendance.findOne({ employee: employee._id, status: 'open' });
+  const openSession = await Attendance.findOne({ employee: employee._id, status: 'open' }).session(session);
 
   if (openSession) {
     const durationSeconds = Math.max(
@@ -161,7 +168,7 @@ export async function deactivateEmployee(id) {
           closedBy: 'deactivation',
         },
       },
-      { new: true }
+      { new: true, session }
     );
   }
 
@@ -186,6 +193,7 @@ export async function activateEmployee(id) {
 }
 
 export async function resetEmployeePassword(id) {
+  const { token, setupTokenHash, temporaryExpiresAt } = issueSetup();
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
 
@@ -193,7 +201,7 @@ export async function resetEmployeePassword(id) {
     { _id: id, role: 'employee' },
     {
       $set: {
-        passwordHash,
+        passwordHash, setupTokenHash, temporaryExpiresAt,
         mustChangePassword: true,
       },
       $inc: { tokenVersion: 1 },
@@ -205,25 +213,8 @@ export async function resetEmployeePassword(id) {
     throw new AppError(404, 'Employee not found.');
   }
 
-  logger.info('EMPLOYEE', 'Password reset for employee', {
-    id: String(employee._id),
-    employeeId: employee.employeeId,
-    email: employee.email,
+  const emailStatus = await sendSetupEmail({
+    to: employee.email, fullName: employee.fullName, token, isReset: true,
   });
-
-  const emailStatus = await sendTemporaryPasswordEmail({
-    to: employee.email,
-    fullName: employee.fullName,
-    employeeId: employee.employeeId,
-    temporaryPassword,
-    isReset: true,
-  });
-
-  logger.info('EMPLOYEE', 'Temporary password email result (reset)', {
-    employeeId: employee.employeeId,
-    email: employee.email,
-    emailStatus,
-  });
-
   return { employee: employee.toJSON(), temporaryPassword, emailStatus };
 }

@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+import { User } from '../models/User.js';
 import { Attendance } from '../models/Attendance.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
@@ -17,21 +19,28 @@ function serializeSession(session) {
   };
 }
 
-export async function checkInEmployee(employeeId) {
-  const now = new Date();
-  const workDate = getWorkDate(now, env.appTimezone);
-
+export async function checkInEmployee(user) {
   try {
-    const session = await Attendance.create({
-      employee: employeeId,
-      workDate,
-      checkIn: now,
-      checkOut: null,
-      status: 'open',
-      durationSeconds: 0,
-      closedBy: null,
+    return await mongoose.connection.transaction(async session => {
+      // Deactivation writes the same document. MongoDB retries a write conflict
+      // against the latest account status instead of accepting a late check-in.
+      const guard = await User.updateOne({
+        _id: user._id, role: 'employee', isActive: true,
+        tokenVersion: user.tokenVersion, mustChangePassword: false,
+      }, { $inc: { attendanceRevision: 1 } }, { session });
+      if (guard.matchedCount !== 1) {
+        throw new AppError(401, 'Account changed. Please sign in again.');
+      }
+
+      const now = new Date();
+      const [record] = await Attendance.create([{
+        employee: user._id,
+        workDate: getWorkDate(now, env.appTimezone),
+        checkIn: now,
+        status: 'open',
+      }], { session });
+      return serializeSession(record);
     });
-    return serializeSession(session);
   } catch (error) {
     if (error?.code === 11000) {
       throw new AppError(409, 'You already have an open check-in session.');
@@ -152,7 +161,7 @@ export async function getMonthlyAttendanceSummary(employeeId, requestedMonth) {
     month,
     timezone: env.appTimezone,
     days,
-    totalDaysWorked: days.length,
+    totalDaysWorked: days.filter(day => day.sessions.some(item => item.status === 'closed')).length,
     totalSeconds: monthlyTotalSeconds,
     totalFormatted: formatDuration(monthlyTotalSeconds),
     openSessionsCount: monthlyOpenSessions,
