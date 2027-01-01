@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid employee ID format.');
 
+const phone = z.string().trim().max(30).refine(value =>
+  !value || (/^\+?[\d ().-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, ''))),
+  'Enter a phone number with 7 to 15 digits, or leave it blank.'
+);
+
 const hourlyRateSchema = z
   .union([z.number(), z.string(), z.null()])
   .transform((val) => {
@@ -22,8 +27,8 @@ export const employeeIdParamsSchema = {
 export const createEmployeeSchema = {
   body: z.object({
     fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
-    email: z.string().trim().email('Please enter a valid email address.').toLowerCase(),
-    phone: z.string().trim().max(30, 'Phone number is too long.').optional().default(''),
+    email: z.string().trim().max(254).email('Please enter a valid email address.').toLowerCase(),
+    phone: phone.optional().default(''),
     department: z.string().trim().min(1, 'Department is required.').max(80),
     designation: z.string().trim().min(1, 'Designation is required.').max(80),
     hourlyRate: hourlyRateSchema.optional().default(null),
@@ -37,8 +42,8 @@ export const updateEmployeeSchema = {
   body: z
     .object({
       fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120).optional(),
-      email: z.string().trim().email('Please enter a valid email address.').toLowerCase().optional(),
-      phone: z.string().trim().max(30, 'Phone number is too long.').optional(),
+      email: z.string().trim().max(254).email('Please enter a valid email address.').toLowerCase().optional(),
+      phone: phone.optional(),
       department: z.string().trim().min(1, 'Department cannot be empty.').max(80).optional(),
       designation: z.string().trim().min(1, 'Designation cannot be empty.').max(80).optional(),
       hourlyRate: hourlyRateSchema.optional(),

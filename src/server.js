@@ -10,9 +10,6 @@ async function startServer() {
       nodeEnv: env.nodeEnv,
       timezone: env.appTimezone,
       brevoConfigured: Boolean(env.brevoApiKey && env.emailFrom),
-      brevoKeyPrefix: env.brevoApiKey ? env.brevoApiKey.slice(0, 8) : '(empty)',
-      brevoKeyLength: env.brevoApiKey ? env.brevoApiKey.length : 0,
-      emailFrom: env.emailFrom || '(empty)',
     });
     logger.info('DB', 'Connecting to MongoDB...');
     await connectDatabase(env.mongodbUri);
@@ -21,7 +18,7 @@ async function startServer() {
       logger.info('SERVER', `Server running on http://localhost:${env.port} (${env.nodeEnv}, ${env.appTimezone})`);
     });
   } catch (error) {
-    logger.error('SERVER', 'Failed to start server', error.message);
+    logger.error('SERVER', 'Startup failed. Check the database connection, replica set and indexes.', error.name);
     process.exit(1);
   }
 }
