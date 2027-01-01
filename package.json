@@ -10,7 +10,8 @@
     "dev": "node --watch src/server.js",
     "seed": "node src/seed/seedAdmin.js",
     "test": "node --test",
-    "lint": "node --input-type=module -e \"import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.js') ? [path.join(d, e.name)] : []); for (const f of walk('src')) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' }); console.log('Backend syntax OK');\""
+    "test:mongo": "node tests/mongo.integration.js",
+    "lint": "oxlint --deny-warnings src tests"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
@@ -24,5 +25,8 @@
     "mongoose": "^8.13.0",
     "pdfkit": "^0.21.0",
     "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "oxlint": "1.80.0"
   }
 }
