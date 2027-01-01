@@ -21,14 +21,15 @@ export function sanitizeCsvCell(value) {
   return text;
 }
 
-function formatTime(isoOrDate, timezone) {
+function formatTime(isoOrDate, timezone, workDate) {
   if (!isoOrDate) return '';
   const dt =
     isoOrDate instanceof Date
       ? DateTime.fromJSDate(isoOrDate, { zone: 'utc' })
       : DateTime.fromISO(String(isoOrDate), { zone: 'utc' });
   if (!dt.isValid) return '';
-  return dt.setZone(timezone).toFormat('hh:mm:ss a');
+  const local = dt.setZone(timezone);
+  return local.toFormat(workDate && local.toISODate() !== workDate ? 'yyyy-LL-dd hh:mm:ss a' : 'hh:mm:ss a');
 }
 
 export function buildAttendanceCsv(report) {
@@ -58,7 +59,7 @@ export function buildAttendanceCsv(report) {
       rows.push([
         day.workDate,
         formatTime(session.checkIn, report.timezone),
-        session.checkOut ? formatTime(session.checkOut, report.timezone) : 'Open',
+        session.checkOut ? formatTime(session.checkOut, report.timezone, day.workDate) : 'Open',
         session.status === 'open' ? 'Open' : 'Closed',
         session.durationFormatted,
         session.closedBy || '',
@@ -132,7 +133,7 @@ export function buildAttendancePdfBuffer(report) {
           }
           const checkInText = formatTime(session.checkIn, report.timezone);
           const checkOutText = session.checkOut
-            ? formatTime(session.checkOut, report.timezone)
+            ? formatTime(session.checkOut, report.timezone, day.workDate)
             : 'Open';
           const closedByText =
             session.closedBy === 'deactivation' ? ' (closed on deactivation)' : '';

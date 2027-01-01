@@ -5,6 +5,7 @@ import {
   deactivate,
   getById,
   list,
+  options,
   resetPassword,
   update,
 } from '../controllers/employee.controller.js';
@@ -23,6 +24,7 @@ router.use(requireAuth, enforcePasswordChange, requireRole('admin'));
 
 router.post('/', validate(createEmployeeSchema), create);
 router.get('/', validate(listEmployeesSchema), list);
+router.get('/options', options);
 router.get('/:id', validate(employeeIdParamsSchema), getById);
 router.patch('/:id', validate(updateEmployeeSchema), update);
 router.patch('/:id/deactivate', validate(employeeIdParamsSchema), deactivate);

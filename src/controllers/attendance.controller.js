@@ -6,7 +6,7 @@ import {
 } from '../services/attendance.service.js';
 
 export async function checkIn(req, res) {
-  const session = await checkInEmployee(req.user._id);
+  const session = await checkInEmployee(req.user);
   res.status(201).json({ success: true, data: { session } });
 }
 
