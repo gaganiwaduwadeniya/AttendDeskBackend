@@ -49,6 +49,9 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    temporaryExpiresAt: { type: Date, select: false },
+    setupTokenHash: { type: String, select: false, index: true, sparse: true },
+    attendanceRevision: { type: Number, select: false },
     isActive: {
       type: Boolean,
       default: true,
@@ -70,6 +73,9 @@ const userSchema = new mongoose.Schema(
     toJSON: {
       transform(_doc, ret) {
         delete ret.passwordHash;
+        delete ret.temporaryExpiresAt;
+        delete ret.setupTokenHash;
+        delete ret.attendanceRevision;
         delete ret.__v;
         return ret;
       },
@@ -77,6 +83,9 @@ const userSchema = new mongoose.Schema(
     toObject: {
       transform(_doc, ret) {
         delete ret.passwordHash;
+        delete ret.temporaryExpiresAt;
+        delete ret.setupTokenHash;
+        delete ret.attendanceRevision;
         delete ret.__v;
         return ret;
       },
