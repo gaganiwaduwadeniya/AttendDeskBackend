@@ -10,11 +10,11 @@ import { comparePassword, generateTemporaryPassword, hashPassword } from '../src
 describe('Auth validators', () => {
   it('accepts valid login credentials and normalizes email', () => {
     const result = loginSchema.body.safeParse({
-      email: '  Admin@Example.com ',
+      email: '  Fixture.User@example.org ',
       password: 'SecretPassword1',
     });
     assert.equal(result.success, true);
-    assert.equal(result.data.email, 'admin@example.com');
+    assert.equal(result.data.email, 'fixture.user@example.org');
   });
 
   it('rejects invalid email and empty password', () => {

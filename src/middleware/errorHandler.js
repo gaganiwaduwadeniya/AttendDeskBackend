@@ -1,9 +1,7 @@
-import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../utils/logger.js';
 
-export function notFoundHandler(req, _res, next) {
-  logger.warn('HTTP', `404 route not found: ${req.method} ${req.originalUrl}`);
+export function notFoundHandler(_req, _res, next) {
   next(new AppError(404, 'API endpoint not found.'));
 }
 
@@ -42,14 +40,13 @@ export function errorHandler(err, req, res, _next) {
   } else if (err?.name === 'JsonWebTokenError' || err?.name === 'TokenExpiredError') {
     statusCode = 401;
     message = 'Session expired or invalid. Please log in again.';
-  } else if (!env.isProduction && err?.message) {
-    message = err.message;
+  } else if (err?.status === 413) {
+    statusCode = 413;
+    message = 'Request body is too large.';
   }
 
   if (statusCode >= 500) {
-    logger.error('ERROR', `${req.method} ${req.originalUrl} -> ${statusCode}: ${message}`, env.isProduction ? err?.message : err);
-  } else {
-    logger.warn('ERROR', `${req.method} ${req.originalUrl} -> ${statusCode}: ${message}`, errors ? { errors } : undefined);
+    logger.error('ERROR', 'API request failed', { requestId: res.get('X-Request-Id'), type: err?.name, method: req.method });
   }
 
   const payload = {
@@ -58,9 +55,6 @@ export function errorHandler(err, req, res, _next) {
   };
   if (errors && errors.length > 0) {
     payload.errors = errors;
-  }
-  if (!env.isProduction && statusCode >= 500 && err?.stack) {
-    payload.stack = err.stack;
   }
 
   res.status(statusCode).json(payload);

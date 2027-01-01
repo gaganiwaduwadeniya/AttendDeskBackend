@@ -1,55 +1,44 @@
 import dotenv from 'dotenv';
 import { IANAZone } from 'luxon';
+import { z } from 'zod';
 
 dotenv.config();
 
-const REQUIRED_VARS = [
-  'MONGODB_URI',
-  'JWT_SECRET',
-  'JWT_EXPIRES_IN',
-  'ADMIN_EMAIL',
-  'ADMIN_PASSWORD',
-];
+const origin = z.string().url().refine(value => {
+  try {
+    const parsed = new URL(value);
+    return parsed.origin === value && ['http:', 'https:'].includes(parsed.protocol);
+  } catch {
+    return false;
+  }
+}, 'Provide just the origin, without path or trailing slash.');
 
-const missing = REQUIRED_VARS.filter((key) => !process.env[key]?.trim());
-
-if (missing.length > 0) {
-  console.error(
-    `Startup failed: missing required environment variable(s): ${missing.join(', ')}. ` +
-      'Copy backend/.env.example to backend/.env and fill in the values.'
-  );
-  process.exit(1);
+export function readConfig(input) {
+  const production = input.NODE_ENV === 'production';
+  const config = z.object({
+    PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+    NODE_ENV: z.enum(['production', 'development', 'test']).default('development'),
+    MONGODB_URI: z.string().trim().regex(/^mongodb(\+srv)?:\/\//),
+    JWT_SECRET: z.string().trim().min(32),
+    JWT_EXPIRES_IN: z.string().trim().regex(/^[1-9]\d{0,4}[smhd]$/),
+    APP_TIMEZONE: z.string().trim().refine(zone => IANAZone.isValidZone(zone)).default('Asia/Colombo'),
+    APP_ORIGIN: production ? origin.refine(url => url.startsWith('https://')) : origin.default('http://localhost:5173'),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  }).safeParse(input);
+  if (!config.success) {
+    const invalid = config.error.issues.map(issue => issue.path.join('.'));
+    throw new Error('Missing or invalid configuration for ' + invalid.join(', ') + '. See backend/README.md.');
+  }
+  const data = config.data;
+  const ttl = data.JWT_EXPIRES_IN;
+  const seconds = Number(ttl.slice(0, -1)) * { s: 1, m: 60, h: 3600, d: 86400 }[ttl.at(-1)];
+  if (seconds > 7 * 86400) throw new Error('JWT_EXPIRES_IN must be at most 7 days.');
+  return {
+    port: data.PORT, nodeEnv: data.NODE_ENV, isProduction: production,
+    mongodbUri: data.MONGODB_URI, jwtSecret: data.JWT_SECRET, jwtExpiresIn: ttl,
+    appTimezone: data.APP_TIMEZONE, appOrigin: data.APP_ORIGIN, trustProxyHops: data.TRUST_PROXY_HOPS,
+    brevoApiKey: input.BREVO_API_KEY?.trim() || '', emailFrom: input.EMAIL_FROM?.trim() || '',
+  };
 }
 
-const port = Number(process.env.PORT || 5000);
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  console.error(`Startup failed: PORT must be a valid number (got "${process.env.PORT}").`);
-  process.exit(1);
-}
-
-const appTimezone = process.env.APP_TIMEZONE?.trim() || 'Asia/Colombo';
-if (!IANAZone.isValidZone(appTimezone)) {
-  console.error(`Startup failed: APP_TIMEZONE "${appTimezone}" is not a valid IANA timezone.`);
-  process.exit(1);
-}
-
-const jwtSecret = process.env.JWT_SECRET.trim();
-if (jwtSecret.length < 16) {
-  console.error('Startup failed: JWT_SECRET must be at least 16 characters long.');
-  process.exit(1);
-}
-
-export const env = {
-  port,
-  nodeEnv: process.env.NODE_ENV?.trim() || 'development',
-  isProduction: process.env.NODE_ENV?.trim() === 'production',
-  mongodbUri: process.env.MONGODB_URI.trim(),
-  jwtSecret,
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN.trim(),
-  appTimezone,
-  adminEmail: process.env.ADMIN_EMAIL.trim().toLowerCase(),
-  adminPassword: process.env.ADMIN_PASSWORD,
-  // Optional Brevo HTTP API settings for sending temporary password emails
-  brevoApiKey: process.env.BREVO_API_KEY?.trim() || '',
-  emailFrom: process.env.EMAIL_FROM?.trim() || '',
-};
+export const env = readConfig(process.env);
